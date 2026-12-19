@@ -699,4 +699,63 @@ dbg.MouseButton1Click:Connect(function()
 		end
 	end
 	local txt = table.concat(out, "\n")
-	if setclipboa
+		if setclipboard then setclipboard(txt) end
+	dbg.Text = #out > 0 and "Copiado! Cole pro Claude" or "Nenhuma ferramenta"
+	task.delay(2, function() dbg.Text = "Copiar remotes (debug)" end)
+end)
+
+-- arrastar
+do
+	local drag, off
+	title.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			drag, off = true, Vector2.new(i.Position.X, i.Position.Y) - main.AbsolutePosition
+		end
+	end)
+	track(UIS.InputChanged:Connect(function(i)
+		if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			main.Position = UDim2.fromOffset(i.Position.X - off.X, i.Position.Y - off.Y)
+		end
+	end))
+	track(UIS.InputEnded:Connect(function() drag = false end))
+end
+
+-- ícone (miniatura) — 1 clique minimiza, 1 clique no ícone reabre
+local icon = Instance.new("ImageButton")
+icon.Size = UDim2.fromOffset(60, 60)
+icon.BackgroundColor3 = PANEL
+icon.Image = CONFIG.ImageId
+icon.Visible = false
+icon.Parent = gui
+corner(icon, 30)
+local stroke = Instance.new("UIStroke") stroke.Color = ACCENT stroke.Thickness = 2 stroke.Parent = icon
+
+pcall(function()
+	if CONFIG.ImageURL ~= "" and request and writefile and getcustomasset then
+		local res = request({ Url = CONFIG.ImageURL, Method = "GET" })
+		if res and res.Success then
+			writefile("mm2hub_icon.png", res.Body)
+			icon.Image = getcustomasset("mm2hub_icon.png")
+		end
+	end
+end)
+
+minus.MouseButton1Click:Connect(function()
+	icon.Position = main.Position
+	main.Visible = false
+	icon.Visible = true
+end)
+plus.MouseButton1Click:Connect(function() end)
+icon.MouseButton1Click:Connect(function()
+	icon.Visible = false
+	main.Visible = true
+end)
+
+------------------------------------------------------------------ UNLOAD
+getgenv().MM2_UNLOAD = function()
+	dead = true
+	for k in pairs(State) do State[k] = false end
+	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+	clearESP()
+	gui:Destroy()
+end
