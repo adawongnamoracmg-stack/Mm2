@@ -759,3 +759,78 @@ getgenv().MM2_UNLOAD = function()
 	clearESP()
 	gui:Destroy()
 end
+------------------------------------------------------------------ SAFETY: ALCANCE E QUEDA
+local MAX_RANGE = 180
+
+local function safeTween(cf, speed)
+	local before = root(LP)
+	if not before then return false end
+	local startY = before.Position.Y
+	tweenTo(cf, speed)
+	local after = root(LP)
+	if not after or after.Position.Y < startY - 40 then
+		if after then after.CFrame = before.CFrame end
+		return false
+	end
+	return true
+end
+
+local origTweenTo = tweenTo
+tweenTo = function(cf, speed)
+	local r = root(LP)
+	if r and (r.Position - cf.Position).Magnitude > MAX_RANGE then return end
+	origTweenTo(cf, speed)
+end
+
+local origKillAllSafe = killAllSafe
+killAllSafe = function()
+	local me = root(LP)
+	if not me then return end
+	local knife = equip("Knife")
+	if not knife then return end
+	local targets = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LP and alive(p) and playing(p) and root(p)
+			and (root(p).Position - me.Position).Magnitude <= MAX_RANGE then
+			targets[#targets + 1] = p
+		end
+	end
+	for _, p in ipairs(targets) do
+		task.spawn(function()
+			local pos = predicted(p)
+			if pos then throwKnife(knife, pos) end
+		end)
+		task.wait(0.05)
+	end
+	task.wait(0.6)
+	if tick() - lastFallback < FALLBACK_COOLDOWN then return end
+	for _, p in ipairs(targets) do
+		if State.Aim and alive(p) and root(p) then
+			lastFallback = tick()
+			fallbackStab(knife, p)
+			pause(0.8, 1.5)
+			break
+		end
+	end
+end
+
+local origSheriffSafe = sheriffSafe
+sheriffSafe = function()
+	local me = root(LP)
+	local mur
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LP and alive(p) and roleOf(p) == "Murderer"
+			and me and root(p) and (root(p).Position - me.Position).Magnitude <= MAX_RANGE then
+			mur = p break
+		end
+	end
+	if not mur then return end
+	local gun = equip("Gun")
+	if not gun then return end
+	local pos = predicted(mur)
+	if pos then
+		Cam.CFrame = CFrame.lookAt(Cam.CFrame.Position, pos)
+		shootGun(gun, pos)
+		pcall(function() gun:Activate() end)
+	end
+end
