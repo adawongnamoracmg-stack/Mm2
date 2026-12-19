@@ -558,4 +558,94 @@ end
 local origAim = aimStep
 aimStep = function()
 	if inRound() then origAim() end
+	
 end
+------------------------------------------------------------------ EXTRAS: GRAB GUN + BAG RESET
+CONFIG.BagMax = CONFIG.BagMax or 40  -- use 50 se você tem o bônus de saco maior
+
+State.Grab = false
+State.Reset = false
+
+local function setToggle(prefix, key, val)
+	State[key] = val
+	for _, b in ipairs(list:GetChildren()) do
+		if b:IsA("TextButton") and b.Text:sub(1, #prefix) == prefix then
+			local base = b.Text:match("^(.-)   %[") or prefix
+			b.Text = base .. "   [" .. (val and "ON" or "OFF") .. "]"
+			b.BackgroundColor3 = val and ACCENT or PANEL
+		end
+	end
+end
+
+local function bagCount()
+	local ok, v = pcall(function()
+		local t = LP.PlayerGui.MainGUI.Game.CoinBags.Container.Coin.CurrencyFrame.Icon.Coins
+		return tonumber((t.Text:gsub("%D", "")))
+	end)
+	if ok and v then return v end
+	local n = 0
+	for _ in pairs(used) do n += 1 end
+	return n
+end
+
+header("EXTRAS")
+toggle("Pegar arma caída (auto)", "Grab")
+toggle("Resetar quando o saco encher", "Reset")
+
+-- pegar arma caída
+task.spawn(function()
+	while not dead do
+		task.wait(0.5)
+		if State.Grab and alive(LP) and roleOf(LP) ~= "Murderer" and inRound() then
+			local drop = workspace:FindFirstChild("GunDrop")
+			local r = root(LP)
+			if drop and r and not hasTool(LP, "Gun") and not moving then
+				local back = r.CFrame
+				moving = true
+				pcall(function()
+					tweenTo(CFrame.new(drop.Position + Vector3.new(0, 2, 0)), 80)
+					local r2 = root(LP)
+					if r2 and drop.Parent and firetouchinterest then
+						firetouchinterest(r2, drop, 0)
+						firetouchinterest(r2, drop, 1)
+					end
+					task.wait(0.3)
+					tweenTo(back, 80)
+				end)
+				moving = false
+				task.wait(1)
+			end
+		end
+	end
+end)
+
+-- resetar quando o saco encher e retomar na próxima rodada
+local resumeFarm, resetContainer, lastC = false, nil, nil
+
+task.spawn(function()
+	while not dead do
+		task.wait(1)
+		local c = getContainer()
+		if c ~= lastC then
+			lastC = c
+			for k in pairs(used) do used[k] = nil end
+		end
+
+		if resumeFarm then
+			if c and c ~= resetContainer then
+				resumeFarm = false
+				setToggle("Auto coletar moedas", "Farm", true)
+			end
+		elseif State.Reset and State.Farm and c and alive(LP) then
+			if bagCount() >= CONFIG.BagMax then
+				resumeFarm = true
+				resetContainer = c
+				setToggle("Auto coletar moedas", "Farm", false)
+				pcall(function()
+					local h = LP.Character:FindFirstChildOfClass("Humanoid")
+					if h then h.Health = 0 end
+				end)
+			end
+		end
+	end
+end)
