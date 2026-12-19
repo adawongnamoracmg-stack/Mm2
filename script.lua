@@ -493,3 +493,69 @@ getgenv().MM2_UNLOAD = function()
 	clearESP()
 	gui:Destroy()
 end
+------------------------------------------------------------------ FIX ROLES
+local roleData = {}
+
+local function refreshRoles()
+	local ok, data = pcall(function()
+		local r = RS:FindFirstChild("GetPlayerData", true)
+		return r and r:InvokeServer()
+	end)
+	if ok and type(data) == "table" then roleData = data end
+end
+
+task.spawn(function()
+	while not dead do
+		if State.ESP or State.Aim or State.Lock then refreshRoles() end
+		task.wait(1.5)
+	end
+end)
+
+local function inRound()
+	return getContainer() ~= nil
+end
+
+roleOf = function(p)
+	local d = roleData[p.Name]
+	if d and d.Role then
+		if d.Role == "Murderer" then return "Murderer" end
+		if d.Role == "Sheriff" or d.Role == "Hero" then return "Sheriff" end
+		return "Innocent"
+	end
+	local ch = p.Character
+	if ch and ch:FindFirstChild("Knife") then return "Murderer" end
+	if ch and ch:FindFirstChild("Gun") then return "Sheriff" end
+	return "Innocent"
+end
+
+updateESP = function()
+	if not State.ESP or not inRound() then clearESP() return end
+	local noData = next(roleData) == nil
+	for _, p in ipairs(Players:GetPlayers()) do
+		local d = roleData[p.Name]
+		local playing = noData or (d and not d.Dead and not d.Killed)
+		if p ~= LP and p.Character and alive(p) and playing then
+			local h = highlights[p]
+			if not h or h.Parent ~= p.Character then
+				if h then h:Destroy() end
+				h = Instance.new("Highlight")
+				h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+				h.FillTransparency = 0.4
+				h.OutlineTransparency = 0
+				h.Adornee = p.Character
+				h.Parent = p.Character
+				highlights[p] = h
+			end
+			local col = COLORS[roleOf(p)]
+			h.FillColor, h.OutlineColor = col, col
+		elseif highlights[p] then
+			highlights[p]:Destroy()
+			highlights[p] = nil
+		end
+	end
+end
+
+local origAim = aimStep
+aimStep = function()
+	if inRound() then origAim() end
+end
