@@ -3,7 +3,7 @@
 if getgenv().MM2_UNLOAD then pcall(getgenv().MM2_UNLOAD) end
 
 local CONFIG = {
-	ImageURL = "",
+	ImageURL = "https://raw.githubusercontent.com/adawongnamoracmg-stack/Mm2/main/Screenshot_20261219-135452.png",
 	ImageId  = "rbxassetid://0",
 	FarmSpeed = 22,
 	MinCoins  = 500,
