@@ -697,4 +697,200 @@ end
 for _, t in ipairs(TABS) do makePage(t) end
 
 local function selectTab(id)
-	for n, p in pairs(pages) do p.Visible = (n 
+		local function selectTab(id)
+		for n, p in pairs(pages) do p.Visible = (n == id) end
+		for n, b in pairs(tabButtons) do
+			local on = (n == id)
+			b.BackgroundColor3 = on and PANEL2 or PANEL
+			b.TextColor3 = on and TEXT or SUBTEXT
+			if tabBars[n] then tabBars[n].BackgroundTransparency = on and 0 or 1 end
+		end
+	end
+
+	for _, t in ipairs(TABS) do
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.new(1, 0, 0, 42)
+		b.BackgroundColor3 = PANEL
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 13
+		b.Text = "    " .. t.label
+		b.TextColor3 = SUBTEXT
+		b.TextXAlignment = Enum.TextXAlignment.Left
+		b.AutoButtonColor = false
+		b.Parent = sidebar
+		corner(b, 8)
+
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.fromOffset(3, 22)
+		bar.Position = UDim2.fromOffset(4, 10)
+		bar.BackgroundColor3 = ACCENT
+		bar.BackgroundTransparency = 1
+		bar.Parent = b
+		corner(bar, 2)
+		tabBars[t.id] = bar
+
+		tabButtons[t.id] = b
+		b.MouseButton1Click:Connect(function() selectTab(t.id) end)
+	end
+	selectTab("ESP")
+
+	------------------------------------------------------------------ CONTROLES
+	local toggleButtons = {}
+
+	local function row(page, label)
+		local f = Instance.new("Frame")
+		f.Size = UDim2.new(1, 0, 0, 46)
+		f.BackgroundColor3 = PANEL2
+		f.Parent = pages[page]
+		corner(f, 10)
+		border(f, STROKE, 1)
+		local l = Instance.new("TextLabel")
+		l.Size = UDim2.new(1, -130, 1, 0)
+		l.Position = UDim2.fromOffset(14, 0)
+		l.BackgroundTransparency = 1
+		l.Text = label
+		l.Font = Enum.Font.Gotham
+		l.TextSize = 13
+		l.TextColor3 = TEXT
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.Parent = f
+		return f
+	end
+
+	local function switch(page, label, key)
+		local f = row(page, label)
+		local pill = Instance.new("Frame")
+		pill.Size = UDim2.fromOffset(46, 26)
+		pill.Position = UDim2.new(1, -60, 0.5, -13)
+		pill.BackgroundColor3 = PANEL
+		pill.Parent = f
+		corner(pill, 13)
+		local knob = Instance.new("Frame")
+		knob.Size = UDim2.fromOffset(20, 20)
+		knob.Position = UDim2.fromOffset(3, 3)
+		knob.BackgroundColor3 = SUBTEXT
+		knob.Parent = pill
+		corner(knob, 10)
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(1, 0, 1, 0)
+		btn.BackgroundTransparency = 1
+		btn.Text = ""
+		btn.Parent = pill
+
+		local function paint()
+			TweenService:Create(pill, TweenInfo.new(0.15), { BackgroundColor3 = State[key] and ACCENT or PANEL }):Play()
+			TweenService:Create(knob, TweenInfo.new(0.15), {
+				Position = State[key] and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3),
+				BackgroundColor3 = State[key] and Color3.new(1, 1, 1) or SUBTEXT,
+			}):Play()
+		end
+		paint()
+		toggleButtons[key] = paint
+		btn.MouseButton1Click:Connect(function()
+			State[key] = not State[key]
+			if key == "ESP" and not State.ESP then clearESP() end
+			paint()
+		end)
+	end
+
+	function refreshToggle(key)
+		if toggleButtons[key] then toggleButtons[key]() end
+	end
+
+	local function dropdown(page, label, options, getVal, setVal)
+		local f = row(page, label)
+		local idx = 1
+		for i, v in ipairs(options) do if v == getVal() then idx = i end end
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.fromOffset(114, 32)
+		btn.Position = UDim2.new(1, -126, 0.5, -16)
+		btn.BackgroundColor3 = PANEL
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 12
+		btn.TextColor3 = TEXT
+		btn.Text = options[idx]
+		btn.AutoButtonColor = true
+		btn.Parent = f
+		corner(btn, 8)
+		border(btn, STROKE, 1)
+		btn.MouseButton1Click:Connect(function()
+			idx = idx % #options + 1
+			setVal(options[idx])
+			btn.Text = options[idx]
+		end)
+	end
+
+	local function slider(page, label, min, max, getVal, setVal, note)
+		local f = row(page, label)
+		f.Size = UDim2.new(1, 0, 0, 46)
+		local valLbl = Instance.new("TextLabel")
+		valLbl.Size = UDim2.fromOffset(60, 46)
+		valLbl.Position = UDim2.new(1, -72, 0, 0)
+		valLbl.BackgroundTransparency = 1
+		valLbl.Font = Enum.Font.GothamBold
+		valLbl.TextSize = 13
+		valLbl.TextColor3 = TEXT
+		valLbl.Text = string.format("%.2f", getVal())
+		valLbl.Parent = f
+
+		local track_ = Instance.new("Frame")
+		track_.Size = UDim2.new(1, -94, 0, 6)
+		track_.Position = UDim2.new(0, 14, 1, -14)
+		track_.BackgroundColor3 = PANEL
+		track_.Parent = f
+		corner(track_, 3)
+
+		local fill = Instance.new("Frame")
+		fill.BackgroundColor3 = ACCENT
+		fill.Parent = track_
+		corner(fill, 3)
+
+		local knob = Instance.new("TextButton")
+		knob.Size = UDim2.fromOffset(16, 16)
+		knob.BackgroundColor3 = Color3.new(1, 1, 1)
+		knob.Text = ""
+		knob.Parent = track_
+		corner(knob, 8)
+
+		local function setFromAlpha(a)
+			a = math.clamp(a, 0, 1)
+			local v = min + (max - min) * a
+			setVal(v)
+			valLbl.Text = string.format("%.2f", v)
+			fill.Size = UDim2.new(a, 0, 1, 0)
+			knob.Position = UDim2.new(a, -8, 0.5, -8)
+		end
+		setFromAlpha((getVal() - min) / (max - min))
+
+		local dragging = false
+		knob.InputBegan:Connect(function(i)
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = true end
+		end)
+		track(UIS.InputChanged:Connect(function(i)
+			if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+				local a = (i.Position.X - track_.AbsolutePosition.X) / track_.AbsoluteSize.X
+				setFromAlpha(a)
+			end
+		end))
+		track(UIS.InputEnded:Connect(function(i)
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
+		end))
+
+		if note then
+			local n = Instance.new("TextLabel")
+			n.Size = UDim2.new(1, 0, 0, 28)
+			n.BackgroundTransparency = 1
+			n.Text = note
+			n.Font = Enum.Font.Gotham
+			n.TextSize = 11
+			n.TextColor3 = SUBTEXT
+			n.TextWrapped = true
+			n.TextXAlignment = Enum.TextXAlignment.Left
+			n.Parent = pages[page]
+		end
+	end
+
+	------------------------------------------------------------------ MONTAGEM DAS ABAS
+	switch("ESP", "ESP (xerife azul / assassino vermelho / inocente verde)", "ESP")
+
+	switch("FARM", "Auto coletar moedas (rápido, sem voo quebrado)",
