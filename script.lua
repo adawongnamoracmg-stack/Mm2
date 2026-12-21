@@ -893,3 +893,118 @@ for _, t in ipairs(TABS) do makePage(t) end
 	switch("ESP", "ESP (xerife azul / assassino vermelho / inocente verde)", "ESP")
 
 	switch("FARM", "Auto coletar moedas (rápido, sem voo quebrado)",
+switch("AIMBOT", "Ativar aimbot", "Aim")
+switch("AIMBOT", "Travar câmera no alvo", "Lock")
+dropdown("AIMBOT", "Mirar em", { "Head", "HumanoidRootPart" },
+	function() return CONFIG.AimPart end, function(v) CONFIG.AimPart = v end)
+dropdown("AIMBOT", "Ativação", { "Sempre", "Manual" },
+	function() return CONFIG.AimMode end, function(v) CONFIG.AimMode = v end)
+slider("AIMBOT", "Velocidade da câmera", 0.05, 1,
+	function() return CONFIG.AimSpeed end, function(v) CONFIG.AimSpeed = v end,
+	"Menor = câmera mais suave. 1.00 = trava na hora. Afeta só o travar câmera.")
+
+switch("AUTOBUY", "Comprar caixas ao bater a meta", "Buy")
+do
+	local f = row("AUTOBUY", "Meta mínima de moedas")
+	local box = Instance.new("TextBox")
+	box.Size = UDim2.fromOffset(94, 32)
+	box.Position = UDim2.new(1, -108, 0.5, -16)
+	box.BackgroundColor3 = PANEL
+	box.Font = Enum.Font.Gotham
+	box.TextSize = 13
+	box.TextColor3 = TEXT
+	box.Text = tostring(CONFIG.MinCoins)
+	box.ClearTextOnFocus = false
+	box.Parent = f
+	corner(box, 8)
+	border(box, STROKE, 1)
+	box.FocusLost:Connect(function()
+		local n = tonumber(box.Text)
+		if n then CONFIG.MinCoins = n else box.Text = tostring(CONFIG.MinCoins) end
+	end)
+end
+
+switch("EXTRAS", "Pegar arma caída (auto)", "Grab")
+switch("EXTRAS", "Resetar quando o saco encher", "Reset")
+do
+	local f = row("EXTRAS", "Saco cheio em (moedas)")
+	local box = Instance.new("TextBox")
+	box.Size = UDim2.fromOffset(94, 32)
+	box.Position = UDim2.new(1, -108, 0.5, -16)
+	box.BackgroundColor3 = PANEL
+	box.Font = Enum.Font.Gotham
+	box.TextSize = 13
+	box.TextColor3 = TEXT
+	box.Text = tostring(CONFIG.BagMax)
+	box.ClearTextOnFocus = false
+	box.Parent = f
+	corner(box, 8)
+	border(box, STROKE, 1)
+	box.FocusLost:Connect(function()
+		local n = tonumber(box.Text)
+		if n then CONFIG.BagMax = n else box.Text = tostring(CONFIG.BagMax) end
+	end)
+end
+
+do
+	local f = row("EXTRAS", "Copiar remotes (debug)")
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.fromOffset(114, 32)
+	btn.Position = UDim2.new(1, -126, 0.5, -16)
+	btn.BackgroundColor3 = PANEL
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 12
+	btn.TextColor3 = TEXT
+	btn.Text = "Copiar"
+	btn.Parent = f
+	corner(btn, 8)
+	border(btn, STROKE, 1)
+	btn.MouseButton1Click:Connect(function()
+		local out = {}
+		local bp = LP:FindFirstChildOfClass("Backpack")
+		for _, holder in ipairs({ LP.Character, bp }) do
+			if holder then
+				for _, tool in ipairs(holder:GetChildren()) do
+					if tool:IsA("Tool") then
+						out[#out + 1] = "TOOL " .. tool.Name
+						for _, v in ipairs(tool:GetDescendants()) do
+							if v:IsA("RemoteEvent") or v:IsA("RemoteFunction") then
+								out[#out + 1] = v:GetFullName() .. " [" .. v.ClassName .. "]"
+							end
+						end
+					end
+				end
+			end
+		end
+		local txt = table.concat(out, "\n")
+		if setclipboard then setclipboard(txt) end
+		btn.Text = #out > 0 and "Copiado!" or "Vazio"
+		task.delay(2, function() btn.Text = "Copiar" end)
+	end)
+end
+
+------------------------------------------------------------------ TEMA
+local function applyTheme()
+	ACCENT = THEMES[themeIdx].accent
+	logoDot.BackgroundColor3 = ACCENT
+	stroke.Color = ACCENT
+	for _, bar in pairs(tabBars) do bar.BackgroundColor3 = ACCENT end
+	for key in pairs(toggleButtons) do refreshToggle(key) end
+end
+themeBtn.MouseButton1Click:Connect(function()
+	themeIdx = themeIdx % #THEMES + 1
+	applyTheme()
+end)
+
+-- arrastar pelo topo
+do
+	local drag, off
+	topbar.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			drag, off = true, Vector2.new(i.Position.X, i.Position.Y) - main.AbsolutePosition
+		end
+	end)
+	track(UIS.InputChanged:Connect(function(i)
+		if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			main.Position = UDim2.fromOffset(i.Position.X - off.X, i.Position.Y - off.Y)
+					end
