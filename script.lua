@@ -1,15 +1,18 @@
---// MM2 Hub v2 | auto farm, ESP, aimbot, auto buy, extras, painel com abas
+--// MM2 Hub v3 | auto farm (sem bug de lançamento), ESP, aimbot, auto buy, extras, painel com sidebar
 
 if getgenv().MM2_UNLOAD then pcall(getgenv().MM2_UNLOAD) end
 
 local CONFIG = {
-	ImageURL = "https://raw.githubusercontent.com/adawongnamoracmg-stack/Mm2/main/Screenshot_20261219-135452.png",
+	ImageURL = "",
 	ImageId  = "rbxassetid://0",
 	FarmSpeed = 22,
 	MinCoins  = 500,
 	BoxName   = "MysteryBox",
 	BuyInterval = 4,
 	BagMax = 40,
+	AimPart = "Head",       -- "Head" ou "HumanoidRootPart"
+	AimMode = "Sempre",     -- "Sempre" ou "Manual"
+	AimSpeed = 0.35,        -- 0.05 (suave) a 1.0 (trava na hora)
 	Remotes = {
 		Buy = function() return game:GetService("ReplicatedStorage").Remotes.Shop.BoxController end,
 	},
@@ -49,9 +52,13 @@ local function root(p)
 	return c and c:FindFirstChild("HumanoidRootPart")
 end
 
+local function hum(p)
+	local c = p and p.Character
+	return c and c:FindFirstChildOfClass("Humanoid")
+end
+
 local function alive(p)
-	local c = p.Character
-	local h = c and c:FindFirstChildOfClass("Humanoid")
+	local h = hum(p)
 	return h and h.Health > 0
 end
 
@@ -62,7 +69,7 @@ end
 
 local roleData = {}
 
-local function inRound() 
+local function inRound()
 	for _, v in ipairs(workspace:GetDescendants()) do
 		if v.Name == "CoinContainer" then return true end
 	end
@@ -154,14 +161,10 @@ track(RunService.Stepped:Connect(function()
 		for _, v in ipairs(LP.Character:GetDescendants()) do
 			if v:IsA("BasePart") then v.CanCollide = false end
 		end
-		if State.Farm and not moving then
-			local r = root(LP)
-			if r then r.AssemblyLinearVelocity = Vector3.zero end
-		end
 	end
 end))
 
------------------------------------------------------------------- AUTO FARM
+------------------------------------------------------------------ AUTO FARM (sem tween, sem lançamento)
 local containerCache
 local function getContainer()
 	if containerCache and containerCache.Parent then return containerCache end
@@ -193,26 +196,38 @@ task.spawn(function()
 			lastContainer = c
 			for k in pairs(used) do used[k] = nil end
 		end
+
 		if State.Farm and alive(LP) and not moving then
+			local h = hum(LP)
+			if h then h.PlatformStand = true end
+
 			local r = root(LP)
 			if r then
-				local coin, dist = nearestCoin(r.Position)
+				local coin = nearestCoin(r.Position)
 				if coin then
-					local t = math.max(dist / CONFIG.FarmSpeed, 0.05)
-					local tw = TweenService:Create(r, TweenInfo.new(t, Enum.EasingStyle.Linear), { CFrame = CFrame.new(coin.Position) })
-					tw:Play()
-					local start = tick()
-					while tw.PlaybackState == Enum.PlaybackState.Playing and State.Farm and not moving
-						and coin.Parent and tick() - start < t + 1 do
-						task.wait()
+					local safety = 0
+					while coin.Parent and State.Farm and not used[coin] and safety < 600 do
+						local r2 = root(LP)
+						if not r2 then break end
+						local dir = coin.Position - r2.Position
+						local dist = dir.Magnitude
+						if dist < 2.5 then
+							used[coin] = true
+							break
+						end
+						local step = math.min(CONFIG.FarmSpeed * 0.03, dist)
+						r2.CFrame = CFrame.new(r2.Position + dir.Unit * step)
+						r2.AssemblyLinearVelocity = Vector3.zero
+						r2.AssemblyAngularVelocity = Vector3.zero
+						safety += 1
+						task.wait(0.03)
 					end
-					tw:Cancel()
-					used[coin] = true
-					task.wait(0.12)
 				else
 					task.wait(0.5)
 				end
 			end
+
+			if h then h.PlatformStand = false end
 		else
 			task.wait(0.3)
 		end
@@ -220,7 +235,7 @@ task.spawn(function()
 	end
 end)
 
------------------------------------------------------------------- SHARED MOVE HELPERS
+------------------------------------------------------------------ SHARED MOVE HELPERS (aimbot/extras)
 local function tweenTo(cf, speed)
 	local r = root(LP)
 	if not r then return end
@@ -229,6 +244,14 @@ local function tweenTo(cf, speed)
 	local tw = TweenService:Create(r, TweenInfo.new(t, Enum.EasingStyle.Linear), { CFrame = cf })
 	tw:Play()
 	tw.Completed:Wait()
+end
+
+local MAX_RANGE = 180
+local origTweenTo = tweenTo
+tweenTo = function(cf, speed)
+	local r = root(LP)
+	if r and (r.Position - cf.Position).Magnitude > MAX_RANGE then return end
+	origTweenTo(cf, speed)
 end
 
 local function pause(a, b) task.wait(a + math.random() * (b - a)) end
@@ -249,8 +272,8 @@ end
 local function equip(name)
 	local bp = LP:FindFirstChildOfClass("Backpack")
 	local tool = bp and bp:FindFirstChild(name)
-	local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-	if tool and hum then hum:EquipTool(tool) end
+	local h = hum(LP)
+	if tool and h then h:EquipTool(tool) end
 	return LP.Character and LP.Character:FindFirstChild(name)
 end
 
@@ -273,7 +296,7 @@ local function shootGun(gun, pos)
 	tryRemote(gun, { "Shoot" }, CFrame.new(pos), CFrame.new(pos))
 end
 
------------------------------------------------------------------- AIMBOT (safe fallback)
+------------------------------------------------------------------ AIMBOT (ataque + fallback seguro)
 local lastFallback, FALLBACK_COOLDOWN = 0, 3
 
 local function fallbackStab(knife, p)
@@ -298,11 +321,16 @@ local function fallbackStab(knife, p)
 end
 
 local function killAllSafe()
+	local me = root(LP)
+	if not me then return end
 	local knife = equip("Knife")
 	if not knife then return end
 	local targets = {}
 	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LP and alive(p) and playing(p) and root(p) then targets[#targets + 1] = p end
+		if p ~= LP and alive(p) and playing(p) and root(p)
+			and (root(p).Position - me.Position).Magnitude <= MAX_RANGE then
+			targets[#targets + 1] = p
+		end
 	end
 	for _, p in ipairs(targets) do
 		task.spawn(function()
@@ -324,9 +352,13 @@ local function killAllSafe()
 end
 
 local function sheriffSafe()
+	local me = root(LP)
 	local mur
 	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LP and alive(p) and roleOf(p) == "Murderer" then mur = p break end
+		if p ~= LP and alive(p) and roleOf(p) == "Murderer"
+			and me and root(p) and (root(p).Position - me.Position).Magnitude <= MAX_RANGE then
+			mur = p break
+		end
 	end
 	if not mur then return end
 	local gun = equip("Gun")
@@ -337,26 +369,11 @@ local function sheriffSafe()
 		shootGun(gun, pos)
 		pcall(function() gun:Activate() end)
 	end
-	task.wait(0.6)
-	if tick() - lastFallback < FALLBACK_COOLDOWN then return end
-	if alive(mur) and root(mur) and root(LP) then
-		lastFallback = tick()
-		local back = root(LP).CFrame
-		moving = true
-		pcall(function()
-			tweenTo(root(mur).CFrame * CFrame.new(0, 0, 35), 90)
-			local p2 = predicted(mur)
-			if p2 then
-				Cam.CFrame = CFrame.lookAt(Cam.CFrame.Position, p2)
-				shootGun(gun, p2)
-				pcall(function() gun:Activate() end)
-			end
-			task.wait(0.2)
-			tweenTo(back, 90)
-		end)
-		moving = false
-		pause(0.8, 1.5)
-	end
+end
+
+local function aimPartOf(p)
+	local c = p.Character
+	return c and (c:FindFirstChild(CONFIG.AimPart) or root(p))
 end
 
 local function lockTarget()
@@ -366,9 +383,9 @@ local function lockTarget()
 		if p ~= LP and alive(p) then
 			local rl = roleOf(p)
 			local ok = (me == "Sheriff" and rl == "Murderer") or me ~= "Sheriff"
-			local r = root(p)
-			if ok and r then
-				local sp, on = Cam:WorldToViewportPoint(r.Position)
+			local part = aimPartOf(p)
+			if ok and part then
+				local sp, on = Cam:WorldToViewportPoint(part.Position)
 				if on then
 					local d = (Vector2.new(sp.X, sp.Y) - Cam.ViewportSize / 2).Magnitude
 					if d < bd then best, bd = p, d end
@@ -381,7 +398,7 @@ end
 
 task.spawn(function()
 	while not dead do
-		if State.Aim and inRound() and alive(LP) then
+		if State.Aim and CONFIG.AimMode == "Sempre" and inRound() and alive(LP) then
 			local me = roleOf(LP)
 			if me == "Murderer" then pcall(killAllSafe)
 			elseif me == "Sheriff" then pcall(sheriffSafe) end
@@ -393,16 +410,18 @@ end)
 track(RunService.RenderStepped:Connect(function()
 	if State.Lock then
 		local t = lockTarget()
-		local pos = t and predicted(t)
-		if pos then Cam.CFrame = Cam.CFrame:Lerp(CFrame.lookAt(Cam.CFrame.Position, pos), 0.35) end
+		local part = t and aimPartOf(t)
+		if part then
+			Cam.CFrame = Cam.CFrame:Lerp(CFrame.lookAt(Cam.CFrame.Position, part.Position), CONFIG.AimSpeed)
+		end
 	end
 end))
 
 ------------------------------------------------------------------ AUTO BUY
 local function getBalance()
 	local ok, val = pcall(function()
-		local gui = LP.PlayerGui.MainGUI.Game.CoinBags.Container.Coin.CurrencyFrame.Icon.Coins
-		return tonumber((gui.Text:gsub("%D", "")))
+		local g = LP.PlayerGui.MainGUI.Game.CoinBags.Container.Coin.CurrencyFrame.Icon.Coins
+		return tonumber((g.Text:gsub("%D", "")))
 	end)
 	return ok and val or nil
 end
@@ -475,7 +494,7 @@ task.spawn(function()
 				State.Farm = false
 				if refreshToggle then refreshToggle("Farm") end
 				pcall(function()
-					local h = LP.Character:FindFirstChildOfClass("Humanoid")
+					local h = hum(LP)
 					if h then h.Health = 0 end
 				end)
 			end
@@ -483,86 +502,123 @@ task.spawn(function()
 	end
 end)
 
------------------------------------------------------------------- GUI
+------------------------------------------------------------------ GUI (sidebar style)
 local gui = Instance.new("ScreenGui")
 gui.Name = "MM2Hub"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999
 gui.Parent = (gethui and gethui()) or CoreGui
 
-local BG, PANEL, ACCENT, TEXT, SUBTEXT = Color3.fromRGB(18, 18, 22), Color3.fromRGB(28, 28, 34),
-	Color3.fromRGB(110, 70, 220), Color3.fromRGB(235, 235, 240), Color3.fromRGB(150, 150, 160)
+local THEMES = {
+	{ name = "Roxo", accent = Color3.fromRGB(130, 90, 240) },
+	{ name = "Azul",  accent = Color3.fromRGB(60, 140, 255) },
+	{ name = "Verde", accent = Color3.fromRGB(60, 200, 120) },
+	{ name = "Vermelho", accent = Color3.fromRGB(230, 70, 70) },
+}
+local themeIdx = 1
+
+local BG, PANEL, PANEL2, TEXT, SUBTEXT = Color3.fromRGB(16, 16, 20), Color3.fromRGB(24, 24, 30),
+	Color3.fromRGB(32, 32, 40), Color3.fromRGB(235, 235, 240), Color3.fromRGB(150, 150, 160)
+local ACCENT = THEMES[1].accent
 
 local function corner(o, r) local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, r or 8) c.Parent = o end
 
 local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(300, 380)
-main.Position = UDim2.new(0.5, -150, 0.5, -190)
+main.Size = UDim2.fromOffset(560, 360)
+main.Position = UDim2.new(0.5, -280, 0.5, -180)
 main.BackgroundColor3 = BG
 main.BorderSizePixel = 0
 main.Parent = gui
-corner(main, 10)
+corner(main, 12)
 
-local title = Instance.new("Frame")
-title.Size = UDim2.new(1, 0, 0, 36)
-title.BackgroundColor3 = PANEL
-title.BorderSizePixel = 0
-title.Parent = main
-corner(title, 10)
+-- topo
+local topbar = Instance.new("Frame")
+topbar.Size = UDim2.new(1, 0, 0, 46)
+topbar.BackgroundColor3 = PANEL
+topbar.BorderSizePixel = 0
+topbar.Parent = main
+corner(topbar, 12)
 
-local tl = Instance.new("TextLabel")
-tl.Size = UDim2.new(1, -100, 1, 0)
-tl.Position = UDim2.fromOffset(12, 0)
-tl.BackgroundTransparency = 1
-tl.Text = "MM2 Hub"
-tl.Font = Enum.Font.GothamBold
-tl.TextSize = 15
-tl.TextColor3 = TEXT
-tl.TextXAlignment = Enum.TextXAlignment.Left
-tl.Parent = title
+local titleLbl = Instance.new("TextLabel")
+titleLbl.Size = UDim2.fromOffset(220, 46)
+titleLbl.Position = UDim2.fromOffset(14, 0)
+titleLbl.BackgroundTransparency = 1
+titleLbl.Text = "MM2 HUB"
+titleLbl.Font = Enum.Font.GothamBold
+titleLbl.TextSize = 16
+titleLbl.TextColor3 = TEXT
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.Parent = topbar
 
-local function tbtn(txt, x)
+local statusDot = Instance.new("Frame")
+statusDot.Size = UDim2.fromOffset(8, 8)
+statusDot.Position = UDim2.new(1, -168, 0.5, -4)
+statusDot.BackgroundColor3 = Color3.fromRGB(90, 230, 130)
+statusDot.Parent = topbar
+corner(statusDot, 4)
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.fromOffset(130, 46)
+statusLbl.Position = UDim2.new(1, -154, 0, 0)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "CONECTADO"
+statusLbl.Font = Enum.Font.GothamBold
+statusLbl.TextSize = 11
+statusLbl.TextColor3 = SUBTEXT
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.Parent = topbar
+
+local function tbtn(txt, x, w)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.fromOffset(28, 24)
-	b.Position = UDim2.new(1, x, 0.5, -12)
-	b.BackgroundColor3 = BG
+	b.Size = UDim2.fromOffset(w or 28, 26)
+	b.Position = UDim2.new(1, x, 0.5, -13)
+	b.BackgroundColor3 = PANEL2
 	b.Text = txt
 	b.Font = Enum.Font.GothamBold
-	b.TextSize = 16
+	b.TextSize = 13
 	b.TextColor3 = TEXT
 	b.AutoButtonColor = true
-	b.Parent = title
+	b.Parent = topbar
 	corner(b, 6)
 	return b
 end
-local plus, minus = tbtn("+", -68), tbtn("-", -36)
+local themeBtn = tbtn("Tema", -94, 56)
+local minus = tbtn("-", -30)
 
--- barra de abas
-local tabBar = Instance.new("Frame")
-tabBar.Size = UDim2.new(1, -16, 0, 28)
-tabBar.Position = UDim2.fromOffset(8, 42)
-tabBar.BackgroundTransparency = 1
-tabBar.Parent = main
-local tabLayout = Instance.new("UIListLayout")
-tabLayout.FillDirection = Enum.FillDirection.Horizontal
-tabLayout.Padding = UDim.new(0, 4)
-tabLayout.Parent = tabBar
+-- sidebar
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.fromOffset(150, 0)
+sidebar.Position = UDim2.fromOffset(0, 46)
+sidebar.AnchorPoint = Vector2.new(0, 0)
+sidebar.Size = UDim2.new(0, 150, 1, -46)
+sidebar.BackgroundColor3 = PANEL
+sidebar.BorderSizePixel = 0
+sidebar.Parent = main
 
--- área de conteúdo (uma página por aba)
+local sideList = Instance.new("UIListLayout")
+sideList.Padding = UDim.new(0, 2)
+sideList.Parent = sidebar
+
 local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -16, 1, -78)
-content.Position = UDim2.fromOffset(8, 74)
+content.Size = UDim2.new(1, -150, 1, -46)
+content.Position = UDim2.fromOffset(150, 46)
 content.BackgroundTransparency = 1
 content.Parent = main
 
-local pages = {}
-local tabButtons = {}
-local TABS = { "ESP", "FARM", "AIMBOT", "AUTO BUY", "EXTRAS" }
+local pages, tabButtons = {}, {}
+local TABS = {
+	{ id = "ESP", label = "ESP", sub = "Ver através da parede." },
+	{ id = "FARM", label = "Farm", sub = "Coleta automática de moedas." },
+	{ id = "AIMBOT", label = "Aimbot", sub = "Mira, FOV e alvos." },
+	{ id = "AUTOBUY", label = "Auto Buy", sub = "Compra automática de caixas." },
+	{ id = "EXTRAS", label = "Extras", sub = "Funções extras e debug." },
+}
 
-local function makePage(name)
+local function makePage(tab)
 	local p = Instance.new("ScrollingFrame")
-	p.Name = name
-	p.Size = UDim2.new(1, 0, 1, 0)
+	p.Name = tab.id
+	p.Size = UDim2.new(1, -28, 1, -28)
+	p.Position = UDim2.fromOffset(14, 14)
 	p.BackgroundTransparency = 1
 	p.BorderSizePixel = 0
 	p.ScrollBarThickness = 3
@@ -570,267 +626,84 @@ local function makePage(name)
 	p.CanvasSize = UDim2.new()
 	p.Visible = false
 	p.Parent = content
-	local l = Instance.new("UIListLayout") l.Padding = UDim.new(0, 6) l.Parent = p
-	pages[name] = p
+
+	local head = Instance.new("TextLabel")
+	head.Size = UDim2.new(1, 0, 0, 22)
+	head.BackgroundTransparency = 1
+	head.Text = tab.label
+	head.Font = Enum.Font.GothamBold
+	head.TextSize = 20
+	head.TextColor3 = TEXT
+	head.TextXAlignment = Enum.TextXAlignment.Left
+	head.LayoutOrder = -2
+	head.Parent = p
+
+	local sub = Instance.new("TextLabel")
+	sub.Size = UDim2.new(1, 0, 0, 18)
+	sub.BackgroundTransparency = 1
+	sub.Text = tab.sub
+	sub.Font = Enum.Font.Gotham
+	sub.TextSize = 12
+	sub.TextColor3 = SUBTEXT
+	sub.TextXAlignment = Enum.TextXAlignment.Left
+	sub.LayoutOrder = -1
+	sub.Parent = p
+
+	local sep = Instance.new("Frame")
+	sep.Size = UDim2.new(1, 0, 0, 1)
+	sep.BackgroundColor3 = PANEL2
+	sep.BorderSizePixel = 0
+	sep.LayoutOrder = 0
+	sep.Parent = p
+
+	local l = Instance.new("UIListLayout") l.Padding = UDim.new(0, 8) l.Parent = p
+	pages[tab.id] = p
 	return p
 end
 
-for _, name in ipairs(TABS) do makePage(name) end
+for _, t in ipairs(TABS) do makePage(t) end
 
-local function selectTab(name)
-	for n, p in pairs(pages) do p.Visible = (n == name) end
+local function selectTab(id)
+	for n, p in pairs(pages) do p.Visible = (n == id) end
 	for n, b in pairs(tabButtons) do
-		b.BackgroundColor3 = (n == name) and ACCENT or PANEL
-		b.TextColor3 = (n == name) and TEXT or SUBTEXT
+		b.BackgroundColor3 = (n == id) and PANEL2 or PANEL
+		b.TextColor3 = (n == id) and TEXT or SUBTEXT
 	end
 end
 
-for _, name in ipairs(TABS) do
+for _, t in ipairs(TABS) do
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1 / #TABS, -3, 1, 0)
+	b.Size = UDim2.new(1, 0, 0, 40)
 	b.BackgroundColor3 = PANEL
 	b.Font = Enum.Font.GothamBold
-	b.TextSize = 11
-	b.Text = name
+	b.TextSize = 13
+	b.Text = "   " .. t.label
 	b.TextColor3 = SUBTEXT
+	b.TextXAlignment = Enum.TextXAlignment.Left
 	b.AutoButtonColor = false
-	b.Parent = tabBar
-	corner(b, 6)
-	tabButtons[name] = b
-	b.MouseButton1Click:Connect(function() selectTab(name) end)
+	b.Parent = sidebar
+	tabButtons[t.id] = b
+	b.MouseButton1Click:Connect(function() selectTab(t.id) end)
 end
 selectTab("ESP")
 
+------------------------------------------------------------------ CONTROLES (row + switch + dropdown + slider)
 local toggleButtons = {}
 
-local function toggle(page, txt, key)
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 32)
-	b.BackgroundColor3 = PANEL
-	b.Font = Enum.Font.Gotham
-	b.TextSize = 13
-	b.TextColor3 = TEXT
-	b.TextXAlignment = Enum.TextXAlignment.Left
-	b.AutoButtonColor = false
-	b.Parent = pages[page]
-	corner(b, 6)
-	local pad = Instance.new("UIPadding") pad.PaddingLeft = UDim.new(0, 10) pad.Parent = b
-	local function paint()
-		b.Text = txt .. "   [" .. (State[key] and "ON" or "OFF") .. "]"
-		b.BackgroundColor3 = State[key] and ACCENT or PANEL
-	end
-	paint()
-	toggleButtons[key] = paint
-	b.MouseButton1Click:Connect(function()
-		State[key] = not State[key]
-		if key == "ESP" and not State.ESP then clearESP() end
-		paint()
-	end)
-end
+local function row(page, label)
+	local f = Instance.new("Frame")
+	f.Size = UDim2.new(1, 0, 0, 44)
+	f.BackgroundColor3 = PANEL2
+	f.Parent = pages[page]
+	corner(f, 8)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1, -120, 1, 0)
+	l.Position = UDim2.fromOffset(12, 0)
+	l.BackgroundTransparency = 1
+	l.Text = label
+	l.Font = Enum.Font.Gotham
+	l.TextSize = 13
+	l.TextColor3 = TEXT
 
-function refreshToggle(key)
-	if toggleButtons[key] then toggleButtons[key]() end
-end
 
-toggle("ESP", "ESP (xerife azul / assassino vermelho / inocente verde)", "ESP")
-toggle("FARM", "Auto coletar moedas (voa + atravessa paredes)", "Farm")
-toggle("AIMBOT", "Auto kill (assassino e xerife)", "Aim")
-toggle("AIMBOT", "Travar câmera no alvo", "Lock")
-toggle("AUTO BUY", "Comprar caixas ao bater a meta", "Buy")
-toggle("EXTRAS", "Pegar arma caída (auto)", "Grab")
-toggle("EXTRAS", "Resetar quando o saco encher", "Reset")
 
-local box = Instance.new("TextBox")
-box.Size = UDim2.new(1, 0, 0, 32)
-box.BackgroundColor3 = PANEL
-box.Font = Enum.Font.Gotham
-box.TextSize = 13
-box.TextColor3 = TEXT
-box.PlaceholderText = "Meta mínima de moedas"
-box.Text = tostring(CONFIG.MinCoins)
-box.ClearTextOnFocus = false
-box.Parent = pages["AUTO BUY"]
-corner(box, 6)
-box.FocusLost:Connect(function()
-	local n = tonumber(box.Text)
-	if n then CONFIG.MinCoins = n else box.Text = tostring(CONFIG.MinCoins) end
-end)
-
-local bagBox = Instance.new("TextBox")
-bagBox.Size = UDim2.new(1, 0, 0, 32)
-bagBox.BackgroundColor3 = PANEL
-bagBox.Font = Enum.Font.Gotham
-bagBox.TextSize = 13
-bagBox.TextColor3 = TEXT
-bagBox.PlaceholderText = "Saco cheio em (moedas)"
-bagBox.Text = tostring(CONFIG.BagMax)
-bagBox.ClearTextOnFocus = false
-bagBox.Parent = pages["EXTRAS"]
-corner(bagBox, 6)
-bagBox.FocusLost:Connect(function()
-	local n = tonumber(bagBox.Text)
-	if n then CONFIG.BagMax = n else bagBox.Text = tostring(CONFIG.BagMax) end
-end)
-
-local dbg = Instance.new("TextButton")
-dbg.Size = UDim2.new(1, 0, 0, 32)
-dbg.BackgroundColor3 = PANEL
-dbg.Font = Enum.Font.Gotham
-dbg.TextSize = 13
-dbg.TextColor3 = TEXT
-dbg.Text = "Copiar remotes (debug)"
-dbg.Parent = pages["EXTRAS"]
-corner(dbg, 6)
-dbg.MouseButton1Click:Connect(function()
-	local out = {}
-	local bp = LP:FindFirstChildOfClass("Backpack")
-	for _, holder in ipairs({ LP.Character, bp }) do
-		if holder then
-			for _, tool in ipairs(holder:GetChildren()) do
-				if tool:IsA("Tool") then
-					out[#out + 1] = "TOOL " .. tool.Name
-					for _, v in ipairs(tool:GetDescendants()) do
-						if v:IsA("RemoteEvent") or v:IsA("RemoteFunction") then
-							out[#out + 1] = v:GetFullName() .. " [" .. v.ClassName .. "]"
-						end
-					end
-				end
-			end
-		end
-	end
-	local txt = table.concat(out, "\n")
-		if setclipboard then setclipboard(txt) end
-	dbg.Text = #out > 0 and "Copiado! Cole pro Claude" or "Nenhuma ferramenta"
-	task.delay(2, function() dbg.Text = "Copiar remotes (debug)" end)
-end)
-
--- arrastar
-do
-	local drag, off
-	title.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			drag, off = true, Vector2.new(i.Position.X, i.Position.Y) - main.AbsolutePosition
-		end
-	end)
-	track(UIS.InputChanged:Connect(function(i)
-		if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			main.Position = UDim2.fromOffset(i.Position.X - off.X, i.Position.Y - off.Y)
-		end
-	end))
-	track(UIS.InputEnded:Connect(function() drag = false end))
-end
-
--- ícone (miniatura) — 1 clique minimiza, 1 clique no ícone reabre
-local icon = Instance.new("ImageButton")
-icon.Size = UDim2.fromOffset(60, 60)
-icon.BackgroundColor3 = PANEL
-icon.Image = CONFIG.ImageId
-icon.Visible = false
-icon.Parent = gui
-corner(icon, 30)
-local stroke = Instance.new("UIStroke") stroke.Color = ACCENT stroke.Thickness = 2 stroke.Parent = icon
-
-pcall(function()
-	if CONFIG.ImageURL ~= "" and request and writefile and getcustomasset then
-		local res = request({ Url = CONFIG.ImageURL, Method = "GET" })
-		if res and res.Success then
-			writefile("mm2hub_icon.png", res.Body)
-			icon.Image = getcustomasset("mm2hub_icon.png")
-		end
-	end
-end)
-
-minus.MouseButton1Click:Connect(function()
-	icon.Position = main.Position
-	main.Visible = false
-	icon.Visible = true
-end)
-plus.MouseButton1Click:Connect(function() end)
-icon.MouseButton1Click:Connect(function()
-	icon.Visible = false
-	main.Visible = true
-end)
-
------------------------------------------------------------------- UNLOAD
-getgenv().MM2_UNLOAD = function()
-	dead = true
-	for k in pairs(State) do State[k] = false end
-	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-	clearESP()
-	gui:Destroy()
-end
------------------------------------------------------------------- SAFETY: ALCANCE E QUEDA
-local MAX_RANGE = 180
-
-local function safeTween(cf, speed)
-	local before = root(LP)
-	if not before then return false end
-	local startY = before.Position.Y
-	tweenTo(cf, speed)
-	local after = root(LP)
-	if not after or after.Position.Y < startY - 40 then
-		if after then after.CFrame = before.CFrame end
-		return false
-	end
-	return true
-end
-
-local origTweenTo = tweenTo
-tweenTo = function(cf, speed)
-	local r = root(LP)
-	if r and (r.Position - cf.Position).Magnitude > MAX_RANGE then return end
-	origTweenTo(cf, speed)
-end
-
-local origKillAllSafe = killAllSafe
-killAllSafe = function()
-	local me = root(LP)
-	if not me then return end
-	local knife = equip("Knife")
-	if not knife then return end
-	local targets = {}
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LP and alive(p) and playing(p) and root(p)
-			and (root(p).Position - me.Position).Magnitude <= MAX_RANGE then
-			targets[#targets + 1] = p
-		end
-	end
-	for _, p in ipairs(targets) do
-		task.spawn(function()
-			local pos = predicted(p)
-			if pos then throwKnife(knife, pos) end
-		end)
-		task.wait(0.05)
-	end
-	task.wait(0.6)
-	if tick() - lastFallback < FALLBACK_COOLDOWN then return end
-	for _, p in ipairs(targets) do
-		if State.Aim and alive(p) and root(p) then
-			lastFallback = tick()
-			fallbackStab(knife, p)
-			pause(0.8, 1.5)
-			break
-		end
-	end
-end
-
-local origSheriffSafe = sheriffSafe
-sheriffSafe = function()
-	local me = root(LP)
-	local mur
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LP and alive(p) and roleOf(p) == "Murderer"
-			and me and root(p) and (root(p).Position - me.Position).Magnitude <= MAX_RANGE then
-			mur = p break
-		end
-	end
-	if not mur then return end
-	local gun = equip("Gun")
-	if not gun then return end
-	local pos = predicted(mur)
-	if pos then
-		Cam.CFrame = CFrame.lookAt(Cam.CFrame.Position, pos)
-		shootGun(gun, pos)
-		pcall(function() gun:Activate() end)
-	end
-end
