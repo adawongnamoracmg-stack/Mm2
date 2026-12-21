@@ -696,7 +696,6 @@ end
 
 for _, t in ipairs(TABS) do makePage(t) end
 
-local function selectTab(id)
 		local function selectTab(id)
 		for n, p in pairs(pages) do p.Visible = (n == id) end
 		for n, b in pairs(tabButtons) do
