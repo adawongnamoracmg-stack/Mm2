@@ -1,18 +1,19 @@
---// MM2 Hub v3 | auto farm (sem bug de lançamento), ESP, aimbot, auto buy, extras, painel com sidebar
+
+--// MM2 Hub v4 | farm rápido (baseado em frame-time), ESP, aimbot, auto buy, extras, UI arredondada
 
 if getgenv().MM2_UNLOAD then pcall(getgenv().MM2_UNLOAD) end
 
 local CONFIG = {
 	ImageURL = "",
 	ImageId  = "rbxassetid://0",
-	FarmSpeed = 22,
+	FarmSpeed = 55,
 	MinCoins  = 500,
 	BoxName   = "MysteryBox",
 	BuyInterval = 4,
 	BagMax = 40,
-	AimPart = "Head",       -- "Head" ou "HumanoidRootPart"
-	AimMode = "Sempre",     -- "Sempre" ou "Manual"
-	AimSpeed = 0.35,        -- 0.05 (suave) a 1.0 (trava na hora)
+	AimPart = "Head",
+	AimMode = "Sempre",
+	AimSpeed = 0.35,
 	Remotes = {
 		Buy = function() return game:GetService("ReplicatedStorage").Remotes.Shop.BoxController end,
 	},
@@ -164,7 +165,7 @@ track(RunService.Stepped:Connect(function()
 	end
 end))
 
------------------------------------------------------------------- AUTO FARM (sem tween, sem lançamento)
+------------------------------------------------------------------ AUTO FARM (frame-rate independente, rápido)
 local containerCache
 local function getContainer()
 	if containerCache and containerCache.Parent then return containerCache end
@@ -190,6 +191,7 @@ local function nearestCoin(from)
 end
 
 task.spawn(function()
+	local h = nil
 	while not dead do
 		local c = getContainer()
 		if c ~= lastContainer then
@@ -198,32 +200,28 @@ task.spawn(function()
 		end
 
 		if State.Farm and alive(LP) and not moving then
-			local h = hum(LP)
+			h = hum(LP)
 			if h then h.PlatformStand = true end
 
-			local r = root(LP)
-			if r then
+			local keepGoing = true
+			while keepGoing and State.Farm and alive(LP) and not moving do
+				local r = root(LP)
+				if not r then break end
 				local coin = nearestCoin(r.Position)
-				if coin then
-					local safety = 0
-					while coin.Parent and State.Farm and not used[coin] and safety < 600 do
-						local r2 = root(LP)
-						if not r2 then break end
-						local dir = coin.Position - r2.Position
-						local dist = dir.Magnitude
-						if dist < 2.5 then
-							used[coin] = true
-							break
-						end
-						local step = math.min(CONFIG.FarmSpeed * 0.03, dist)
-						r2.CFrame = CFrame.new(r2.Position + dir.Unit * step)
-						r2.AssemblyLinearVelocity = Vector3.zero
-						r2.AssemblyAngularVelocity = Vector3.zero
-						safety += 1
-						task.wait(0.03)
-					end
+				if not coin then keepGoing = false break end
+
+				local dt = RunService.Heartbeat:Wait()
+				local r2 = root(LP)
+				if not r2 or not coin.Parent then continue end
+				local dir = coin.Position - r2.Position
+				local dist = dir.Magnitude
+				if dist < 3 then
+					used[coin] = true
 				else
-					task.wait(0.5)
+					local step = math.min(CONFIG.FarmSpeed * dt, dist)
+					r2.CFrame = CFrame.new(r2.Position + dir.Unit * step)
+					r2.AssemblyLinearVelocity = Vector3.zero
+					r2.AssemblyAngularVelocity = Vector3.zero
 				end
 			end
 
@@ -231,7 +229,6 @@ task.spawn(function()
 		else
 			task.wait(0.3)
 		end
-		task.wait()
 	end
 end)
 
@@ -296,7 +293,7 @@ local function shootGun(gun, pos)
 	tryRemote(gun, { "Shoot" }, CFrame.new(pos), CFrame.new(pos))
 end
 
------------------------------------------------------------------- AIMBOT (ataque + fallback seguro)
+------------------------------------------------------------------ AIMBOT
 local lastFallback, FALLBACK_COOLDOWN = 0, 3
 
 local function fallbackStab(knife, p)
@@ -502,7 +499,7 @@ task.spawn(function()
 	end
 end)
 
------------------------------------------------------------------- GUI (sidebar style)
+------------------------------------------------------------------ GUI (sidebar, arredondado)
 local gui = Instance.new("ScreenGui")
 gui.Name = "MM2Hub"
 gui.ResetOnSpawn = false
@@ -510,38 +507,53 @@ gui.DisplayOrder = 999
 gui.Parent = (gethui and gethui()) or CoreGui
 
 local THEMES = {
-	{ name = "Roxo", accent = Color3.fromRGB(130, 90, 240) },
-	{ name = "Azul",  accent = Color3.fromRGB(60, 140, 255) },
-	{ name = "Verde", accent = Color3.fromRGB(60, 200, 120) },
-	{ name = "Vermelho", accent = Color3.fromRGB(230, 70, 70) },
+	{ name = "Roxo", accent = Color3.fromRGB(150, 100, 255) },
+	{ name = "Azul",  accent = Color3.fromRGB(70, 150, 255) },
+	{ name = "Verde", accent = Color3.fromRGB(70, 210, 130) },
+	{ name = "Vermelho", accent = Color3.fromRGB(240, 80, 80) },
 }
 local themeIdx = 1
 
-local BG, PANEL, PANEL2, TEXT, SUBTEXT = Color3.fromRGB(16, 16, 20), Color3.fromRGB(24, 24, 30),
-	Color3.fromRGB(32, 32, 40), Color3.fromRGB(235, 235, 240), Color3.fromRGB(150, 150, 160)
+local BG, PANEL, PANEL2, STROKE, TEXT, SUBTEXT = Color3.fromRGB(10, 10, 13), Color3.fromRGB(17, 17, 21),
+	Color3.fromRGB(24, 24, 29), Color3.fromRGB(40, 40, 48), Color3.fromRGB(240, 240, 245), Color3.fromRGB(135, 135, 148)
 local ACCENT = THEMES[1].accent
 
-local function corner(o, r) local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, r or 8) c.Parent = o end
+local function corner(o, r) local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, r or 10) c.Parent = o end
+local function border(o, col, t) local s = Instance.new("UIStroke") s.Color = col or STROKE s.Thickness = t or 1 s.Parent = o return s end
 
 local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(560, 360)
-main.Position = UDim2.new(0.5, -280, 0.5, -180)
+main.Size = UDim2.fromOffset(580, 380)
+main.Position = UDim2.new(0.5, -290, 0.5, -190)
 main.BackgroundColor3 = BG
 main.BorderSizePixel = 0
+main.ClipsDescendants = true
 main.Parent = gui
-corner(main, 12)
+corner(main, 16)
+border(main, STROKE, 1)
 
 -- topo
 local topbar = Instance.new("Frame")
-topbar.Size = UDim2.new(1, 0, 0, 46)
+topbar.Size = UDim2.new(1, 0, 0, 50)
 topbar.BackgroundColor3 = PANEL
 topbar.BorderSizePixel = 0
 topbar.Parent = main
-corner(topbar, 12)
+local topSep = Instance.new("Frame")
+topSep.Size = UDim2.new(1, 0, 0, 1)
+topSep.Position = UDim2.new(0, 0, 1, -1)
+topSep.BackgroundColor3 = STROKE
+topSep.BorderSizePixel = 0
+topSep.Parent = topbar
+
+local logoDot = Instance.new("Frame")
+logoDot.Size = UDim2.fromOffset(10, 10)
+logoDot.Position = UDim2.fromOffset(16, 20)
+logoDot.BackgroundColor3 = ACCENT
+logoDot.Parent = topbar
+corner(logoDot, 5)
 
 local titleLbl = Instance.new("TextLabel")
-titleLbl.Size = UDim2.fromOffset(220, 46)
-titleLbl.Position = UDim2.fromOffset(14, 0)
+titleLbl.Size = UDim2.fromOffset(220, 50)
+titleLbl.Position = UDim2.fromOffset(34, 0)
 titleLbl.BackgroundTransparency = 1
 titleLbl.Text = "MM2 HUB"
 titleLbl.Font = Enum.Font.GothamBold
@@ -550,28 +562,36 @@ titleLbl.TextColor3 = TEXT
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.Parent = topbar
 
+local statusPill = Instance.new("Frame")
+statusPill.Size = UDim2.fromOffset(118, 28)
+statusPill.Position = UDim2.new(1, -302, 0.5, -14)
+statusPill.BackgroundColor3 = PANEL2
+statusPill.Parent = topbar
+corner(statusPill, 14)
+border(statusPill, STROKE, 1)
+
 local statusDot = Instance.new("Frame")
 statusDot.Size = UDim2.fromOffset(8, 8)
-statusDot.Position = UDim2.new(1, -168, 0.5, -4)
+statusDot.Position = UDim2.fromOffset(12, 10)
 statusDot.BackgroundColor3 = Color3.fromRGB(90, 230, 130)
-statusDot.Parent = topbar
+statusDot.Parent = statusPill
 corner(statusDot, 4)
 
 local statusLbl = Instance.new("TextLabel")
-statusLbl.Size = UDim2.fromOffset(130, 46)
-statusLbl.Position = UDim2.new(1, -154, 0, 0)
+statusLbl.Size = UDim2.new(1, -28, 1, 0)
+statusLbl.Position = UDim2.fromOffset(26, 0)
 statusLbl.BackgroundTransparency = 1
 statusLbl.Text = "CONECTADO"
 statusLbl.Font = Enum.Font.GothamBold
 statusLbl.TextSize = 11
 statusLbl.TextColor3 = SUBTEXT
 statusLbl.TextXAlignment = Enum.TextXAlignment.Left
-statusLbl.Parent = topbar
+statusLbl.Parent = statusPill
 
 local function tbtn(txt, x, w)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.fromOffset(w or 28, 26)
-	b.Position = UDim2.new(1, x, 0.5, -13)
+	b.Size = UDim2.fromOffset(w or 30, 30)
+	b.Position = UDim2.new(1, x, 0.5, -15)
 	b.BackgroundColor3 = PANEL2
 	b.Text = txt
 	b.Font = Enum.Font.GothamBold
@@ -579,33 +599,45 @@ local function tbtn(txt, x, w)
 	b.TextColor3 = TEXT
 	b.AutoButtonColor = true
 	b.Parent = topbar
-	corner(b, 6)
+	corner(b, 8)
+	border(b, STROKE, 1)
 	return b
 end
-local themeBtn = tbtn("Tema", -94, 56)
-local minus = tbtn("-", -30)
+local themeBtn = tbtn("Tema", -100, 62)
+local minus = tbtn("-", -32)
 
 -- sidebar
 local sidebar = Instance.new("Frame")
-sidebar.Size = UDim2.fromOffset(150, 0)
-sidebar.Position = UDim2.fromOffset(0, 46)
-sidebar.AnchorPoint = Vector2.new(0, 0)
-sidebar.Size = UDim2.new(0, 150, 1, -46)
+sidebar.Size = UDim2.new(0, 160, 1, -50)
+sidebar.Position = UDim2.fromOffset(0, 50)
 sidebar.BackgroundColor3 = PANEL
 sidebar.BorderSizePixel = 0
 sidebar.Parent = main
 
+local sideSep = Instance.new("Frame")
+sideSep.Size = UDim2.new(0, 1, 1, 0)
+sideSep.Position = UDim2.new(1, -1, 0, 0)
+sideSep.BackgroundColor3 = STROKE
+sideSep.BorderSizePixel = 0
+sideSep.Parent = sidebar
+
+local sidePad = Instance.new("UIPadding")
+sidePad.PaddingTop = UDim.new(0, 10)
+sidePad.PaddingLeft = UDim.new(0, 8)
+sidePad.PaddingRight = UDim.new(0, 8)
+sidePad.Parent = sidebar
+
 local sideList = Instance.new("UIListLayout")
-sideList.Padding = UDim.new(0, 2)
+sideList.Padding = UDim.new(0, 4)
 sideList.Parent = sidebar
 
 local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -150, 1, -46)
-content.Position = UDim2.fromOffset(150, 46)
+content.Size = UDim2.new(1, -160, 1, -50)
+content.Position = UDim2.fromOffset(160, 50)
 content.BackgroundTransparency = 1
 content.Parent = main
 
-local pages, tabButtons = {}, {}
+local pages, tabButtons, tabBars = {}, {}, {}
 local TABS = {
 	{ id = "ESP", label = "ESP", sub = "Ver através da parede." },
 	{ id = "FARM", label = "Farm", sub = "Coleta automática de moedas." },
@@ -617,18 +649,19 @@ local TABS = {
 local function makePage(tab)
 	local p = Instance.new("ScrollingFrame")
 	p.Name = tab.id
-	p.Size = UDim2.new(1, -28, 1, -28)
-	p.Position = UDim2.fromOffset(14, 14)
+	p.Size = UDim2.new(1, -32, 1, -24)
+	p.Position = UDim2.fromOffset(16, 16)
 	p.BackgroundTransparency = 1
 	p.BorderSizePixel = 0
 	p.ScrollBarThickness = 3
+	p.ScrollBarImageColor3 = ACCENT
 	p.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	p.CanvasSize = UDim2.new()
 	p.Visible = false
 	p.Parent = content
 
 	local head = Instance.new("TextLabel")
-	head.Size = UDim2.new(1, 0, 0, 22)
+	head.Size = UDim2.new(1, 0, 0, 24)
 	head.BackgroundTransparency = 1
 	head.Text = tab.label
 	head.Font = Enum.Font.GothamBold
@@ -651,12 +684,12 @@ local function makePage(tab)
 
 	local sep = Instance.new("Frame")
 	sep.Size = UDim2.new(1, 0, 0, 1)
-	sep.BackgroundColor3 = PANEL2
+	sep.BackgroundColor3 = STROKE
 	sep.BorderSizePixel = 0
 	sep.LayoutOrder = 0
 	sep.Parent = p
 
-	local l = Instance.new("UIListLayout") l.Padding = UDim.new(0, 8) l.Parent = p
+	local l = Instance.new("UIListLayout") l.Padding = UDim.new(0, 10) l.Parent = p
 	pages[tab.id] = p
 	return p
 end
@@ -664,357 +697,4 @@ end
 for _, t in ipairs(TABS) do makePage(t) end
 
 local function selectTab(id)
-	for n, p in pairs(pages) do p.Visible = (n == id) end
-	for n, b in pairs(tabButtons) do
-		b.BackgroundColor3 = (n == id) and PANEL2 or PANEL
-		b.TextColor3 = (n == id) and TEXT or SUBTEXT
-	end
-end
-
-for _, t in ipairs(TABS) do
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 40)
-	b.BackgroundColor3 = PANEL
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 13
-	b.Text = "   " .. t.label
-	b.TextColor3 = SUBTEXT
-	b.TextXAlignment = Enum.TextXAlignment.Left
-	b.AutoButtonColor = false
-	b.Parent = sidebar
-	tabButtons[t.id] = b
-	b.MouseButton1Click:Connect(function() selectTab(t.id) end)
-end
-selectTab("ESP")
-
------------------------------------------------------------------- CONTROLES (row + switch + dropdown + slider)
-local toggleButtons = {}
-
-local function row(page, label)
-	local f = Instance.new("Frame")
-	f.Size = UDim2.new(1, 0, 0, 44)
-	f.BackgroundColor3 = PANEL2
-	f.Parent = pages[page]
-	corner(f, 8)
-	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, -120, 1, 0)
-	l.Position = UDim2.fromOffset(12, 0)
-	l.BackgroundTransparency = 1
-	l.Text = label
-	l.Font = Enum.Font.Gotham
-	l.TextSize = 13
-		l.TextColor3 = TEXT
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.Parent = f
-	return f
-end
-
-local function switch(page, label, key)
-	local f = row(page, label)
-	local pill = Instance.new("Frame")
-	pill.Size = UDim2.fromOffset(44, 24)
-	pill.Position = UDim2.new(1, -56, 0.5, -12)
-	pill.BackgroundColor3 = PANEL
-	pill.Parent = f
-	corner(pill, 12)
-	local knob = Instance.new("Frame")
-	knob.Size = UDim2.fromOffset(18, 18)
-	knob.Position = UDim2.fromOffset(3, 3)
-	knob.BackgroundColor3 = SUBTEXT
-	knob.Parent = pill
-	corner(knob, 9)
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, 0, 1, 0)
-	btn.BackgroundTransparency = 1
-	btn.Text = ""
-	btn.Parent = pill
-
-	local function paint()
-		pill.BackgroundColor3 = State[key] and ACCENT or PANEL
-		knob.Position = State[key] and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
-		knob.BackgroundColor3 = State[key] and Color3.new(1, 1, 1) or SUBTEXT
-	end
-	paint()
-	toggleButtons[key] = paint
-	btn.MouseButton1Click:Connect(function()
-		State[key] = not State[key]
-		if key == "ESP" and not State.ESP then clearESP() end
-		paint()
-	end)
-end
-
-function refreshToggle(key)
-	if toggleButtons[key] then toggleButtons[key]() end
-end
-
-local function dropdown(page, label, options, getVal, setVal)
-	local f = row(page, label)
-	local idx = 1
-	for i, v in ipairs(options) do if v == getVal() then idx = i end end
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.fromOffset(110, 30)
-	btn.Position = UDim2.new(1, -122, 0.5, -15)
-	btn.BackgroundColor3 = PANEL
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 12
-	btn.TextColor3 = TEXT
-	btn.Text = options[idx]
-	btn.AutoButtonColor = true
-	btn.Parent = f
-	corner(btn, 6)
-	btn.MouseButton1Click:Connect(function()
-		idx = idx % #options + 1
-		setVal(options[idx])
-		btn.Text = options[idx]
-	end)
-end
-
-local function slider(page, label, min, max, getVal, setVal, note)
-	local f = row(page, label)
-	f.Size = UDim2.new(1, 0, 0, 44)
-	local valLbl = Instance.new("TextLabel")
-	valLbl.Size = UDim2.fromOffset(60, 44)
-	valLbl.Position = UDim2.new(1, -70, 0, 0)
-	valLbl.BackgroundTransparency = 1
-	valLbl.Font = Enum.Font.GothamBold
-	valLbl.TextSize = 13
-	valLbl.TextColor3 = TEXT
-	valLbl.Text = string.format("%.2f", getVal())
-	valLbl.Parent = f
-
-	local track_ = Instance.new("Frame")
-	track_.Size = UDim2.new(1, -90, 0, 6)
-	track_.Position = UDim2.new(0, 12, 1, -14)
-	track_.BackgroundColor3 = PANEL
-	track_.Parent = f
-	corner(track_, 3)
-
-	local fill = Instance.new("Frame")
-	fill.BackgroundColor3 = ACCENT
-	fill.Parent = track_
-	corner(fill, 3)
-
-	local knob = Instance.new("TextButton")
-	knob.Size = UDim2.fromOffset(16, 16)
-	knob.BackgroundColor3 = Color3.new(1, 1, 1)
-	knob.Text = ""
-	knob.Parent = track_
-	corner(knob, 8)
-
-	local function setFromAlpha(a)
-		a = math.clamp(a, 0, 1)
-		local v = min + (max - min) * a
-		setVal(v)
-		valLbl.Text = string.format("%.2f", v)
-		fill.Size = UDim2.new(a, 0, 1, 0)
-		knob.Position = UDim2.new(a, -8, 0.5, -8)
-	end
-	setFromAlpha((getVal() - min) / (max - min))
-
-	local dragging = false
-	knob.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = true end
-	end)
-	track(UIS.InputChanged:Connect(function(i)
-		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			local a = (i.Position.X - track_.AbsolutePosition.X) / track_.AbsoluteSize.X
-			setFromAlpha(a)
-		end
-	end))
-	track(UIS.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
-	end))
-
-	if note then
-		local n = Instance.new("TextLabel")
-		n.Size = UDim2.new(1, 0, 0, 28)
-		n.BackgroundTransparency = 1
-		n.Text = note
-		n.Font = Enum.Font.Gotham
-		n.TextSize = 11
-		n.TextColor3 = SUBTEXT
-		n.TextWrapped = true
-		n.TextXAlignment = Enum.TextXAlignment.Left
-		n.Parent = pages[page]
-	end
-end
-
------------------------------------------------------------------- MONTAGEM DAS ABAS
-switch("ESP", "ESP (xerife azul / assassino vermelho / inocente verde)", "ESP")
-
-switch("FARM", "Auto coletar moedas (sem voo quebrado)", "Farm")
-
-switch("AIMBOT", "Ativar aimbot", "Aim")
-switch("AIMBOT", "Travar câmera no alvo", "Lock")
-dropdown("AIMBOT", "Mirar em", { "Head", "HumanoidRootPart" },
-	function() return CONFIG.AimPart end, function(v) CONFIG.AimPart = v end)
-dropdown("AIMBOT", "Ativação", { "Sempre", "Manual" },
-	function() return CONFIG.AimMode end, function(v) CONFIG.AimMode = v end)
-slider("AIMBOT", "Velocidade da câmera", 0.05, 1,
-	function() return CONFIG.AimSpeed end, function(v) CONFIG.AimSpeed = v end,
-	"Menor = câmera mais suave. 1.00 = trava na hora. Afeta só o travar câmera.")
-
-switch("AUTOBUY", "Comprar caixas ao bater a meta", "Buy")
-do
-	local f = row("AUTOBUY", "Meta mínima de moedas")
-	local box = Instance.new("TextBox")
-	box.Size = UDim2.fromOffset(90, 30)
-	box.Position = UDim2.new(1, -102, 0.5, -15)
-	box.BackgroundColor3 = PANEL
-	box.Font = Enum.Font.Gotham
-	box.TextSize = 13
-	box.TextColor3 = TEXT
-	box.Text = tostring(CONFIG.MinCoins)
-	box.ClearTextOnFocus = false
-	box.Parent = f
-	corner(box, 6)
-	box.FocusLost:Connect(function()
-		local n = tonumber(box.Text)
-		if n then CONFIG.MinCoins = n else box.Text = tostring(CONFIG.MinCoins) end
-	end)
-end
-
-switch("EXTRAS", "Pegar arma caída (auto)", "Grab")
-switch("EXTRAS", "Resetar quando o saco encher", "Reset")
-do
-	local f = row("EXTRAS", "Saco cheio em (moedas)")
-	local box = Instance.new("TextBox")
-	box.Size = UDim2.fromOffset(90, 30)
-	box.Position = UDim2.new(1, -102, 0.5, -15)
-	box.BackgroundColor3 = PANEL
-	box.Font = Enum.Font.Gotham
-	box.TextSize = 13
-	box.TextColor3 = TEXT
-	box.Text = tostring(CONFIG.BagMax)
-	box.ClearTextOnFocus = false
-	box.Parent = f
-	corner(box, 6)
-	box.FocusLost:Connect(function()
-		local n = tonumber(box.Text)
-		if n then CONFIG.BagMax = n else box.Text = tostring(CONFIG.BagMax) end
-	end)
-end
-
-do
-	local f = row("EXTRAS", "Copiar remotes (debug)")
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.fromOffset(110, 30)
-	btn.Position = UDim2.new(1, -122, 0.5, -15)
-	btn.BackgroundColor3 = PANEL
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 12
-	btn.TextColor3 = TEXT
-	btn.Text = "Copiar"
-	btn.Parent = f
-	corner(btn, 6)
-	btn.MouseButton1Click:Connect(function()
-		local out = {}
-		local bp = LP:FindFirstChildOfClass("Backpack")
-		for _, holder in ipairs({ LP.Character, bp }) do
-			if holder then
-				for _, tool in ipairs(holder:GetChildren()) do
-					if tool:IsA("Tool") then
-						out[#out + 1] = "TOOL " .. tool.Name
-						for _, v in ipairs(tool:GetDescendants()) do
-							if v:IsA("RemoteEvent") or v:IsA("RemoteFunction") then
-								out[#out + 1] = v:GetFullName() .. " [" .. v.ClassName .. "]"
-							end
-						end
-					end
-				end
-			end
-		end
-		local txt = table.concat(out, "\n")
-		if setclipboard then setclipboard(txt) end
-		btn.Text = #out > 0 and "Copiado!" or "Vazio"
-		task.delay(2, function() btn.Text = "Copiar" end)
-	end)
-end
-
------------------------------------------------------------------- TEMA
-local function applyTheme()
-	ACCENT = THEMES[themeIdx].accent
-	for key in pairs(toggleButtons) do refreshToggle(key) end
-end
-themeBtn.MouseButton1Click:Connect(function()
-	themeIdx = themeIdx % #THEMES + 1
-	applyTheme()
-end)
-
--- arrastar pelo topo
-do
-	local drag, off
-	topbar.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			drag, off = true, Vector2.new(i.Position.X, i.Position.Y) - main.AbsolutePosition
-		end
-	end)
-	track(UIS.InputChanged:Connect(function(i)
-		if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			main.Position = UDim2.fromOffset(i.Position.X - off.X, i.Position.Y - off.Y)
-		end
-	end))
-	track(UIS.InputEnded:Connect(function() drag = false end))
-end
-
------------------------------------------------------------------- ÍCONE MINIMIZADO (arrastável livre)
-local icon = Instance.new("ImageButton")
-icon.Size = UDim2.fromOffset(60, 60)
-icon.BackgroundColor3 = PANEL
-icon.Image = CONFIG.ImageId
-icon.Visible = false
-icon.Parent = gui
-corner(icon, 30)
-local stroke = Instance.new("UIStroke") stroke.Color = ACCENT stroke.Thickness = 2 stroke.Parent = icon
-
-pcall(function()
-	if CONFIG.ImageURL ~= "" and request and writefile and getcustomasset then
-		local res = request({ Url = CONFIG.ImageURL, Method = "GET" })
-		if res and res.Success then
-			writefile("mm2hub_icon.png", res.Body)
-			icon.Image = getcustomasset("mm2hub_icon.png")
-		end
-	end
-end)
-
-minus.MouseButton1Click:Connect(function()
-	icon.Position = UDim2.new(1, -80, 1, -140)
-	main.Visible = false
-	icon.Visible = true
-end)
-
-do
-	local drag2, off2, moved = false, nil, false
-	icon.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			drag2, off2, moved = true, Vector2.new(i.Position.X, i.Position.Y) - icon.AbsolutePosition, false
-		end
-	end)
-	track(UIS.InputChanged:Connect(function(i)
-		if drag2 and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			moved = true
-			icon.Position = UDim2.fromOffset(i.Position.X - off2.X, i.Position.Y - off2.Y)
-		end
-	end))
-	track(UIS.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			if drag2 and not moved then
-				icon.Visible = false
-				main.Visible = true
-			end
-			drag2 = false
-		end
-	end))
-end
-
------------------------------------------------------------------- UNLOAD
-getgenv().MM2_UNLOAD = function()
-	dead = true
-	for k in pairs(State) do State[k] = false end
-	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-	clearESP()
-	gui:Destroy()
-end
-
-
-
+	for n, p in pairs(pages) do p.Visible = (n 
